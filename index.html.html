@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Pintura VR — Estudio 360° & Parque</title>
+<style>
+  :root {
+    --bg: #0c1220;
+    --panel: rgba(13, 20, 35, 0.86);
+    --border: rgba(255, 255, 255, 0.16);
+    --text: #f3f6fc;
+    --muted: #a6b3c9;
+    --accent: #38bdf8;
+    --danger: #ef4444;
+    --ok: #22c55e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    user-select: none; touch-action: none;
+  }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
+
+  /* Banner superior discreto */
+  #statusBanner {
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 40;
+    padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: rgba(15, 23, 42, 0.78); border: 1px solid var(--border); color: #bae6fd;
+    pointer-events: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+    backdrop-filter: blur(8px);
+  }
+
+  /* HUD mínimo durante el modo pintura */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 15; display: none; }
+  #hud.active { display: block; }
+  .hud-top {
+    position: absolute; top: 44px; left: 10px; right: 10px;
+    display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; pointer-events: none;
+  }
+  .hud-group { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; align-items: center; }
+
+  .btn {
+    padding: 9px 13px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); font-weight: 700;
+    font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    backdrop-filter: blur(10px); transition: transform 0.12s ease, background 0.15s ease;
+  }
+  .btn:hover { background: rgba(30, 44, 70, 0.92); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn.vr { background: rgba(14, 116, 144, 0.72); border-color: rgba(56,189,248,0.55); }
+  .btn.danger { background: rgba(153, 27, 27, 0.72); border-color: rgba(239,68,68,0.5); }
+  .btn.active-tool { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,0.35); }
+
+  /* Barra inferior con paleta rápida */
+  .hud-bottom {
+    position: absolute; bottom: 12px; left: 10px; right: 10px;
+    display: flex; justify-content: center; pointer-events: none;
+  }
+  .palette-bar {
+    pointer-events: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    justify-content: center; padding: 8px 12px; border-radius: 16px;
+    background: var(--panel); border: 1px solid var(--border);
+    backdrop-filter: blur(12px); max-width: 100%;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+  }
+  .swatch {
+    width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35);
+    cursor: pointer; padding: 0; transition: transform 0.12s ease;
+  }
+  .swatch:hover { transform: scale(1.12); }
+  .swatch.active { transform: scale(1.2); border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+
+  /* Selector completo de colores (16.7M RGB) */
+  #colorDrawer {
+    position: fixed; top: 92px; right: 12px; z-index: 25; width: min(340px, 92vw);
+    display: none; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 18px; padding: 14px; backdrop-filter: blur(14px); pointer-events: auto;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+  }
+  #colorDrawer.open { display: block; }
+  .drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .wheel-wrap { display: flex; gap: 12px; align-items: center; }
+  #hsvWheel {
+    border-radius: 50%; cursor: crosshair; border: 2px solid rgba(255,255,255,0.3);
+    flex-shrink: 0;
+  }
+  .controls-col { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .controls-col label { font-size: 11px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; }
+  .controls-col input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .hex-row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  #hexInput {
+    flex: 1; background: rgba(0,0,0,0.35); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 6px 8px; font-family: monospace; font-size: 13px; font-weight: 700;
+    text-transform: uppercase;
+  }
+  #nativeColorInput {
+    width: 38px; height: 32px; border: 1px solid var(--border); border-radius: 8px;
+    background: transparent; cursor: pointer; padding: 0;
+  }
+  .history-label { font-size: 11px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+  .history-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mini-btn {
+    padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.1); color: var(--text); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+
+  /* Toast breve */
+  #toast {
+    position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 45;
+    padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+    background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56,189,248,0.55);
+    color: #e0f2fe; opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="statusBanner">WebGL / WebXR · Menú 3D Estudio 360°</div>
+<div id="toast"></div>
+
+<!-- HUD MÍNIMO (Solo visible al pintar; el menú principal es 3D dentro de la escena) -->
+<div id="hud">
+  <div class="hud-top">
+    <div class="hud-group">
+      <button id="btnMenu3D" class="btn">☰ Menú 3D</button>
+      <button id="btnMap" class="btn">🗺️ Mapa: Casa</button>
+      <button id="btnUndo" class="btn">↩ Deshacer</button>
+      <button id="btnEraser" class="btn">🧽 Goma</button>
+      <button id="btnClear" class="btn danger">🗑 Borrar</button>
+      <button id="btnHome" class="btn">🏠 Inicio</button>
+    </div>
+    <div class="hud-group">
+      <button id="btnColor" class="btn">🎨 Todos los Colores</button>
+      <button id="btnDownload" class="btn">⬇️ PNG</button>
+      <button id="btnMusic" class="btn">🎵 Música: ON</button>
+      <button id="btnBackup" class="btn">💾 Respaldo: OFF</button>
+      <button id="btnVr" class="btn vr">🥽 ENTER VR</button>
+    </div>
+  </div>
+  <div class="hud-bottom">
+    <div class="palette-bar" id="paletteBar"></div>
+  </div>
+</div>
+
+<!-- SELECTOR COMPLETO HSV / RGB / HEX (16.7 MILLONES DE COLORES) -->
+<div id="colorDrawer">
+  <div class="drawer-head">
+    <strong style="font-size:14px;">🎨 Selector Completo (16.7M Colores)</strong>
+    <button id="closeColorBtn" class="mini-btn">✕</button>
+  </div>
+  <div class="wheel-wrap">
+    <canvas id="hsvWheel" width="152" height="152"></canvas>
+    <div class="controls-col">
+      <label>Brillo <span id="valPct">100%</span></label>
+      <input id="valSlider" type="range" min="10" max="100" value="100" />
+      <label>Grosor <span id="sizePct">8px</span></label>
+      <input id="sizeSlider" type="range" min="2" max="36" value="8" />
+    </div>
+  </div>
+  <div class="hex-row">
+    <input id="nativeColorInput" type="color" value="#38bdf8" title="Elegir cualquier color RGB" />
+    <input id="hexInput" type="text" value="#38BDF8" maxlength="7" aria-label="Código HEX" />
+    <button id="applyHexBtn" class="mini-btn">Aplicar</button>
+  </div>
+  <div class="history-label">Recientes</div>
+  <div class="history-row" id="historyRow"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+const $ = (id) => document.getElementById(id);
+const toastEl = $('toast');
+let toastTimer = null;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+const cooldowns = new Map();
+function canTrigger(key, ms = 320) {
+  const now = performance.now();
+  const prev = cooldowns.get(key) || 0;
+  if (now - prev < ms) return false;
+  cooldowns.set(key, now);
+  return true;
+}
+
+const state = {
+  inMenu3D: true,
+  map: 'casa',
+  turnMode: 'snap', // 'snap' (30°) | 'smooth' (continuo)
+  color: '#38bdf8',
+  eraser: false,
+  hue: 198,
+  sat: 0.77,
+  val: 0.97,
+  brushSize: 8,
+  history: ['#38bdf8', '#ff4d6d', '#ffd166', '#22c55e', '#a855f7', '#ffffff', '#0f172a'],
+  musicEnabled: true,
+  backupEnabled: false,
+  xrSession: null,
+};
+
+// -------------------- AUDIO WEB API (Acordes + ASMR continuo) --------------------
+let audioCtx = null, masterGain = null, asmrGain = null, musicTimer = null;
+function ensureAudio() {
+  if (audioCtx) {
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return;
+  }
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.34;
+    masterGain.connect(audioCtx.destination);
+
+    // Ruido suave filtrado tipo pincel/marcador
+    const len = audioCtx.sampleRate * 1.5;
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const ch = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.045 * w) / 1.045;
+      ch[i] = last * 2.4;
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1500;
+    filter.Q.value = 1.2;
+    asmrGain = audioCtx.createGain();
+    asmrGain.gain.value = 0;
+    src.connect(filter); filter.connect(asmrGain); asmrGain.connect(masterGain);
+    src.start();
+
+    // Acordes ambientales cálidos
+    const chords = [
+      [261.63, 329.63, 392.0, 493.88],
+      [220.0, 261.63, 329.63, 392.0],
+      [174.61, 220.0, 261.63, 349.23],
+      [196.0, 246.94, 293.66, 392.0],
+    ];
+    let idx = 0;
+    musicTimer = setInterval(() => {
+      if (!state.musicEnabled || !audioCtx || !masterGain || audioCtx.state !== 'running') return;
+      try {
+        const chord = chords[idx++ % chords.length];
+        const t0 = audioCtx.currentTime;
+        chord.forEach((freq) => {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.025, t0 + 0.6);
+          g.gain.exponentialRampToValueAtTime(0.0008, t0 + 3.6);
+          osc.connect(g); g.connect(masterGain);
+          osc.start(t0); osc.stop(t0 + 3.7);
+        });
+      } catch (_) {}
+    }, 3700);
+  } catch (_) {}
+}
+function setAsmr(active) {
+  if (!asmrGain || !audioCtx) return;
+  try { asmrGain.gain.setTargetAtTime(active ? 0.14 : 0, audioCtx.currentTime, 0.045); } catch (_) {}
+}
+function playClickSound() {
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  try {
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(780, audioCtx.currentTime + 0.06);
+    g.gain.setValueAtTime(0.08, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+  } catch (_) {}
+}
+
+// -------------------- ESCENA Y RENDERER --------------------
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x141d30);
+scene.fog = new THREE.FogExp2(0x141d30, 0.015);
+
+const playerRig = new THREE.Group();
+scene.add(playerRig);
+
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 160);
+camera.position.set(0, 1.65, 3.6);
+playerRig.add(camera);
+
+const hemiLight = new THREE.HemisphereLight(0xfff4e2, 0x3b4d6b, 1.25);
+scene.add(hemiLight);
+const dirLight = new THREE.DirectionalLight(0xffcf96, 1.45);
+dirLight.position.set(6, 10, 6);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+scene.add(dirLight);
+
+// Piso y partículas ambientales
+const floorMat = new THREE.MeshStandardMaterial({ color: 0x7c5332, roughness: 0.85, metalness: 0.05 });
+const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(38, 64), floorMat);
+floorMesh.rotation.x = -Math.PI / 2;
+floorMesh.receiveShadow = true;
+scene.add(floorMesh);
+
+const particleGeo = new THREE.BufferGeometry();
+const pCount = 120;
+const pPos = new Float32Array(pCount * 3);
+for (let i = 0; i < pCount; i++) {
+  pPos[i * 3] = (Math.random() - 0.5) * 24;
+  pPos[i * 3 + 1] = 0.6 + Math.random() * 6.5;
+  pPos[i * 3 + 2] = (Math.random() - 0.5) * 24;
+}
+particleGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+const particleMat = new THREE.PointsMaterial({ color: 0xffe8a3, size: 0.09, transparent: true, opacity: 0.65 });
+const particles = new THREE.Points(particleGeo, particleMat);
+scene.add(particles);
+
+// -------------------- ENTORNOS 360° MEJORADOS --------------------
+const propsGroup = new THREE.Group();
+scene.add(propsGroup);
+
+function buildMap(name) {
+  state.map = name;
+  while (propsGroup.children.length) propsGroup.remove(propsGroup.children[0]);
+
+  if (name === 'parque') {
+    scene.background = new THREE.Color(0x7cc8ff);
+    scene.fog.color.setHex(0x7cc8ff);
+    scene.fog.density = 0.012;
+    floorMat.color.setHex(0x3f9142);
+    hemiLight.color.setHex(0xe8f7ff);
+    hemiLight.groundColor.setHex(0x2f6f33);
+    dirLight.color.setHex(0xfff6dd);
+    particleMat.color.setHex(0xffffff);
+
+    // Árboles estilizados
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6d4c41, roughness: 0.9 });
+    const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.8 });
+    const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.8 });
+    [[-9,-7],[9,-7],[-13,3],[13,3],[-5,-15],[6,-16],[0,-20]].forEach(([x,z], i) => {
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 3.4, 8), trunkMat);
+      t.position.set(x, 1.7, z); t.castShadow = true;
+      const l = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1 + (i % 2) * 0.4), i % 2 ? leafMat1 : leafMat2);
+      l.position.set(x, 4.2, z); l.castShadow = true;
+      propsGroup.add(t, l);
+    });
+
+    // Nubes suaves
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 });
+    [[-10,12,-14],[8,14,-18],[0,13,-24],[16,11,-10]].forEach(([x,y,z]) => {
+      const g = new THREE.Group();
+      for (let k = 0; k < 3; k++) {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(1.5 + (k === 1 ? 0.6 : 0), 12, 12), cloudMat);
+        s.position.set((k - 1) * 1.4, (k === 1 ? 0.4 : 0), 0);
+        g.add(s);
+      }
+      g.position.set(x, y, z);
+      propsGroup.add(g);
+    });
+  } else {
+    scene.background = new THREE.Color(0x141d30);
+    scene.fog.color.setHex(0x141d30);
+    scene.fog.density = 0.015;
+    floorMat.color.setHex(0x7c5332);
+    hemiLight.color.setHex(0xfff1dc);
+    hemiLight.groundColor.setHex(0x3b2c20);
+    dirLight.color.setHex(0xffcf96);
+    particleMat.color.setHex(0xffe8a3);
+
+    // Paredes curvas de estudio
+    const wall = new THREE.Mesh(
+      new THREE.CylinderGeometry(24, 24, 12, 48, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0x22304a, side: THREE.BackSide, roughness: 0.9 })
+    );
+    wall.position.y = 5.8;
+    propsGroup.add(wall);
+
+    // Lámpara cálida colgante
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.2, 8), new THREE.MeshStandardMaterial({ color: 0x111827 }));
+    cord.position.set(0, 7.6, 0);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 20), new THREE.MeshBasicMaterial({ color: 0xfff3c4 }));
+    bulb.position.set(0, 5.9, 0);
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.65, 1.35, 32), new THREE.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0.25, side: THREE.DoubleSide }));
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, 5.85, 0);
+    propsGroup.add(cord, bulb, halo);
+
+    // Pedestal ambiental decorativo
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 0.5, 24), new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.8 }));
+    ped.position.set(-4.2, 0.25, -2.2);
+    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.7, 16), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 }));
+    vase.position.set(-4.2, 0.85, -2.2);
+    propsGroup.add(ped, vase);
+  }
+
+  const label = `🗺️ Mapa: ${name === 'parque' ? 'Parque' : 'Casa'}`;
+  $('btnMap').textContent = label;
+  updateMenu3DButtons();
+}
+
+// -------------------- LIENZO 3D SIN MARCO (1024x640) --------------------
+const paintGroup = new THREE.Group();
+scene.add(paintGroup);
+
+const paintCanvas = document.createElement('canvas');
+paintCanvas.width = 1024;
+paintCanvas.height = 640;
+const pCtx = paintCanvas.getContext('2d');
+pCtx.fillStyle = '#ffffff';
+pCtx.fillRect(0, 0, paintCanvas.width, paintCanvas.height);
+
+const undoStack = [];
+function pushUndo() {
+  if (undoStack.length >= 20) undoStack.shift();
+  undoStack.push(pCtx.getImageData(0, 0, paintCanvas.width, paintCanvas.height));
+}
+pushUndo();
+
+const paintTex = new THREE.CanvasTexture(paintCanvas);
+paintTex.colorSpace = THREE.SRGBColorSpace;
+const canvasMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(4.4, 2.75),
+  new THREE.MeshStandardMaterial({ map: paintTex, roughness: 0.62 })
+);
+canvasMesh.position.set(0, 2.0, -2.5);
+paintGroup.add(canvasMesh);
+
+// -------------------- PANEL 3D DE ESPECTRO DE COLOR (VR) --------------------
+const spectrumCanvas = document.createElement('canvas');
+spectrumCanvas.width = 512;
+spectrumCanvas.height = 384;
+const sCtx = spectrumCanvas.getContext('2d');
+function drawSpectrum3D() {
+  // Espectro completo horizontal (Hue) + vertical (Lightness)
+  for (let x = 0; x < 512; x++) {
+    const hue = (x / 512) * 360;
+    const grad = sCtx.createLinearGradient(0, 0, 0, 320);
+    grad.addColorStop(0, `hsl(${hue}, 100%, 92%)`);
+    grad.addColorStop(0.5, `hsl(${hue}, 100%, 50%)`);
+    grad.addColorStop(1, `hsl(${hue}, 100%, 8%)`);
+    sCtx.fillStyle = grad;
+    sCtx.fillRect(x, 0, 1, 320);
+  }
+  // Fila inferior de rápidos (blanco, grises, negro)
+  const grays = ['#ffffff', '#cbd5e1', '#64748b', '#334155', '#000000'];
+  grays.forEach((c, i) => {
+    sCtx.fillStyle = c;
+    sCtx.fillRect(i * (512 / grays.length), 324, 512 / grays.length, 60);
+  });
+}
+drawSpectrum3D();
+const spectrumTex = new THREE.CanvasTexture(spectrumCanvas);
+spectrumTex.colorSpace = THREE.SRGBColorSpace;
+const spectrumMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.5, 1.12),
+  new THREE.MeshBasicMaterial({ map: spectrumTex })
+);
+spectrumMesh.position.set(3.25, 1.85, -2.05);
+spectrumMesh.rotation.y = -0.35;
+paintGroup.add(spectrumMesh);
+
+const specBorder = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.58, 1.2),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+);
+specBorder.position.set(0, 0, -0.01);
+spectrumMesh.add(specBorder);
+
+// Botón 3D flotante pequeño para volver al menú en VR
+function makeTexBtn(label, bgHex, fgHex = '#f8fafc', w = 512, h = 112) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = bgHex;
+  const r = 24;
+  g.beginPath();
+  g.moveTo(r, 0); g.lineTo(w - r, 0); g.quadraticCurveTo(w, 0, w, r);
+  g.lineTo(w, h - r); g.quadraticCurveTo(w, h, w - r, h);
+  g.lineTo(r, h); g.quadraticCurveTo(0, h, 0, h - r);
+  g.lineTo(0, r); g.quadraticCurveTo(0, 0, r, 0);
+  g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.28)';
+  g.lineWidth = 4; g.stroke();
+  g.fillStyle = fgHex;
+  g.font = `800 ${Math.round(h * 0.36)}px Inter, system-ui, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(label, w / 2, h / 2 + 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const backToMenu3D = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.95, 0.24),
+  new THREE.MeshBasicMaterial({ map: makeTexBtn('☰ MENÚ 3D', 'rgba(15,23,42,0.9)', '#bae6fd'), transparent: true })
+);
+backToMenu3D.position.set(-2.9, 2.95, -2.2);
+backToMenu3D.rotation.y = 0.28;
+paintGroup.add(backToMenu3D);
+
+paintGroup.visible = false;
+
+// -------------------- MENÚ 3D REAL DENTRO DE LA ESCENA --------------------
+const menu3DGroup = new THREE.Group();
+menu3DGroup.position.set(0, 1.85, -1.75);
+scene.add(menu3DGroup);
+
+// Atril / panel luminoso 3D amplio para todos los controles
+const boardGeo = new THREE.BoxGeometry(4.2, 2.75, 0.12);
+const boardMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.45 });
+const boardMesh = new THREE.Mesh(boardGeo, boardMat);
+menu3DGroup.add(boardMesh);
+
+const glowFrame = new THREE.Mesh(
+  new THREE.BoxGeometry(4.32, 2.87, 0.08),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+);
+glowFrame.position.z = -0.04;
+menu3DGroup.add(glowFrame);
+
+// Título 3D
+const titleTex = makeTexBtn('PINTURA VR · ESTUDIO 360°', 'rgba(14,165,233,0.18)', '#e0f2fe', 896, 128);
+const titleMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.4), new THREE.MeshBasicMaterial({ map: titleTex, transparent: true }));
+titleMesh.position.set(0, 1.04, 0.075);
+menu3DGroup.add(titleMesh);
+
+const menuButtons = [];
+function createMenu3DBtn(id, x, y, label, bg, fg, onClick) {
+  const tex = makeTexBtn(label, bg, fg, 512, 108);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.78, 0.35),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true })
+  );
+  mesh.position.set(x, y, 0.08);
+  mesh.userData = { id, onClick, baseZ: 0.08 };
+  menu3DGroup.add(mesh);
+  menuButtons.push(mesh);
+  return mesh;
+}
+
+const colL = -0.96, colR = 0.96;
+const btn3DPlay = createMenu3DBtn('play', colL, 0.50, '▶ JUGAR / REANUDAR', '#22c55e', '#052e16', () => enterPaintMode());
+const btn3DVr = createMenu3DBtn('vr', colR, 0.50, '🥽 ENTER VR', '#0284c7', '#f0f9ff', () => enterVR());
+const btn3DMap = createMenu3DBtn('map', colL, 0.06, '🗺️ Mapa: Casa', '#334155', '#f8fafc', () => toggleMap());
+const btn3DTurn = createMenu3DBtn('turn', colR, 0.06, '↻ Giro: Snap 30°', '#334155', '#f8fafc', () => toggleTurnMode());
+const btn3DMusic = createMenu3DBtn('music', colL, -0.38, '🎵 Música: ON', '#0f766e', '#f8fafc', () => toggleMusic());
+const btn3DEraser = createMenu3DBtn('eraser', colR, -0.38, '🧽 Goma: OFF', '#334155', '#f8fafc', () => toggleEraser());
+const btn3DUndo = createMenu3DBtn('undo', colL, -0.82, '↩ Deshacer', '#475569', '#f8fafc', () => undoStroke());
+const btn3DClear = createMenu3DBtn('clear', colR, -0.82, '🗑 Borrar Todo', '#991b1b', '#f8fafc', () => clearCanvas());
+const btn3DDownload = createMenu3DBtn('download', colL, -1.24, '⬇️ Descargar PNG', '#1d4ed8', '#f8fafc', () => downloadPNG());
+const btn3DHome = createMenu3DBtn('home', colR, -1.24, '🏠 Inicio', '#334155', '#f8fafc', () => goHome());
+
+function updateMenu3DButtons() {
+  if (!btn3DMap || !btn3DMusic || !btn3DTurn || !btn3DEraser) return;
+  btn3DMap.material.map = makeTexBtn(`🗺️ Mapa: ${state.map === 'parque' ? 'Parque' : 'Casa'}`, '#334155', '#f8fafc', 512, 108);
+  btn3DMap.material.needsUpdate = true;
+  btn3DTurn.material.map = makeTexBtn(`↻ Giro: ${state.turnMode === 'snap' ? 'Snap 30°' : 'Suave'}`, '#334155', '#f8fafc', 512, 108);
+  btn3DTurn.material.needsUpdate = true;
+  btn3DMusic.material.map = makeTexBtn(`🎵 Música: ${state.musicEnabled ? 'ON' : 'OFF'}`, state.musicEnabled ? '#0f766e' : '#334155', '#f8fafc', 512, 108);
+  btn3DMusic.material.needsUpdate = true;
+  btn3DEraser.material.map = makeTexBtn(`🧽 Goma: ${state.eraser ? 'ON' : 'OFF'}`, state.eraser ? '#0284c7' : '#334155', '#f8fafc', 512, 108);
+  btn3DEraser.material.needsUpdate = true;
+}
+
+buildMap('casa');
+
+// -------------------- MANOS ESFÉRICAS DUALES --------------------
+const handMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 });
+const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 18), handMat);
+const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 18), handMat);
+const ringGeo = new THREE.TorusGeometry(0.16, 0.016, 10, 32);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const leftRing = new THREE.Mesh(ringGeo, ringMat);
+const rightRing = new THREE.Mesh(ringGeo, ringMat);
+leftHand.add(leftRing);
+rightHand.add(rightRing);
+scene.add(leftHand, rightHand);
+
+// -------------------- SELECTOR DE TODOS LOS COLORES (16.7M RGB) --------------------
+const QUICK_COLORS = [
+  '#ffffff','#cbd5e1','#475569','#000000','#ef4444','#f97316','#facc15','#84cc16',
+  '#22c55e','#14b8a6','#06b6d4','#38bdf8','#3b82f6','#6366f1','#a855f7','#ec4899'
+];
+const paletteBar = $('paletteBar');
+
+function setColor(hex, fromEraser = false) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+  const clean = hex.toLowerCase();
+  state.color = clean;
+  state.eraser = fromEraser;
+  $('btnEraser').classList.toggle('active-tool', fromEraser);
+  handMat.color.set(clean);
+  $('hexInput').value = clean.toUpperCase();
+  $('nativeColorInput').value = clean;
+
+  if (!fromEraser && !state.history.includes(clean)) {
+    state.history.unshift(clean);
+    if (state.history.length > 12) state.history.pop();
+  }
+  renderHistory();
+  document.querySelectorAll('#paletteBar .swatch').forEach((s) => {
+    s.classList.toggle('active', !fromEraser && s.dataset.c === clean);
+  });
+}
+
+QUICK_COLORS.forEach((c) => {
+  const b = document.createElement('button');
+  b.className = 'swatch';
+  b.style.background = c;
+  b.dataset.c = c;
+  b.onclick = () => setColor(c, false);
+  paletteBar.appendChild(b);
+});
+
+function renderHistory() {
+  const hr = $('historyRow');
+  hr.innerHTML = '';
+  state.history.forEach((c) => {
+    const s = document.createElement('button');
+    s.className = 'swatch';
+    s.style.background = c;
+    s.onclick = () => setColor(c, false);
+    hr.appendChild(s);
+  });
+}
+setColor('#38bdf8');
+
+const wheelCanvas = $('hsvWheel');
+const wCtx = wheelCanvas.getContext('2d');
+function drawWheel() {
+  const size = wheelCanvas.width;
+  const r = size / 2;
+  const img = wCtx.createImageData(size, size);
+  const data = img.data;
+  const col = new THREE.Color();
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x - r, dy = y - r;
+      const dist = Math.hypot(dx, dy);
+      const idx = (y * size + x) * 4;
+      if (dist <= r) {
+        const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+        const sat = dist / r;
+        col.setHSL(hue / 360, sat, state.val * 0.5);
+        data[idx] = Math.round(col.r * 255);
+        data[idx + 1] = Math.round(col.g * 255);
+        data[idx + 2] = Math.round(col.b * 255);
+        data[idx + 3] = 255;
+      } else {
+        data[idx + 3] = 0;
+      }
+    }
+  }
+  wCtx.putImageData(img, 0, 0);
+}
+drawWheel();
+
+let pickingWheel = false;
+function pickFromWheel(e) {
+  const rect = wheelCanvas.getBoundingClientRect();
+  const r = wheelCanvas.width / 2;
+  const x = (e.clientX - rect.left) * (wheelCanvas.width / rect.width) - r;
+  const y = (e.clientY - rect.top) * (wheelCanvas.height / rect.height) - r;
+  const dist = Math.min(r, Math.hypot(x, y));
+  state.hue = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  state.sat = dist / r;
+  const tmp = new THREE.Color().setHSL(state.hue / 360, state.sat, state.val * 0.5);
+  setColor('#' + tmp.getHexString(), false);
+}
+wheelCanvas.addEventListener('pointerdown', (e) => { pickingWheel = true; pickFromWheel(e); });
+wheelCanvas.addEventListener('pointermove', (e) => { if (pickingWheel) pickFromWheel(e); });
+window.addEventListener('pointerup', () => { pickingWheel = false; });
+
+$('valSlider').oninput = (e) => {
+  state.val = Number(e.target.value) / 100;
+  $('valPct').textContent = `${e.target.value}%`;
+  drawWheel();
+  const tmp = new THREE.Color().setHSL(state.hue / 360, state.sat, state.val * 0.5);
+  setColor('#' + tmp.getHexString(), false);
+};
+$('sizeSlider').oninput = (e) => {
+  state.brushSize = Number(e.target.value);
+  $('sizePct').textContent = `${state.brushSize}px`;
+  const sc = 0.72 + (state.brushSize / 36) * 0.95;
+  leftRing.scale.setScalar(sc);
+  rightRing.scale.setScalar(sc);
+};
+$('nativeColorInput').oninput = (e) => setColor(e.target.value, false);
+$('applyHexBtn').onclick = () => {
+  let v = $('hexInput').value.trim();
+  if (!v.startsWith('#')) v = '#' + v;
+  if (/^#[0-9a-fA-F]{6}$/.test(v)) setColor(v, false);
+  else toast('Código HEX inválido (ej: #FF55AA)');
+};
+$('hexInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('applyHexBtn').click(); });
+
+// -------------------- HÁPTICA SEGURA WEBXR --------------------
+function pulseHaptics() {
+  try {
+    const s = renderer.xr.getSession();
+    if (!s) return;
+    for (const src of s.inputSources) {
+      const hr = src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators[0];
+      if (hr && hr.pulse) hr.pulse(0.22, 14);
+    }
+  } catch (_) {}
+}
+
+// -------------------- RAYCASTING (MENÚ 3D + LIENZO + ESPECTRO VR) --------------------
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const tempMat = new THREE.Matrix4();
+let drawing = false, lastUV = null;
+
+function setPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function paintAtUV(uv) {
+  const x = uv.x * paintCanvas.width;
+  const y = (1 - uv.y) * paintCanvas.height;
+  pCtx.strokeStyle = state.eraser ? '#ffffff' : state.color;
+  pCtx.lineWidth = state.eraser ? state.brushSize * 1.8 : state.brushSize;
+  pCtx.lineCap = 'round';
+  pCtx.lineJoin = 'round';
+  pCtx.beginPath();
+  if (lastUV) {
+    pCtx.moveTo(lastUV.x * paintCanvas.width, (1 - lastUV.y) * paintCanvas.height);
+    pCtx.lineTo(x, y);
+  } else {
+    pCtx.moveTo(x, y);
+    pCtx.lineTo(x + 0.1, y + 0.1);
+  }
+  pCtx.stroke();
+  lastUV = { x: uv.x, y: uv.y };
+  paintTex.needsUpdate = true;
+  pulseHaptics();
+}
+
+function pickSpectrumAtUV(uv) {
+  const px = Math.min(511, Math.max(0, Math.floor(uv.x * 512)));
+  const py = Math.min(383, Math.max(0, Math.floor((1 - uv.y) * 384)));
+  const d = sCtx.getImageData(px, py, 1, 1).data;
+  const hex = '#' + [d[0], d[1], d[2]].map((n) => n.toString(16).padStart(2, '0')).join('');
+  setColor(hex, false);
+  toast(`Color elegido: ${hex.toUpperCase()}`);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  ensureAudio();
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+
+  if (state.inMenu3D) {
+    const hit = raycaster.intersectObjects(menuButtons)[0];
+    if (hit && hit.object.userData.onClick && canTrigger('menu3d_' + hit.object.userData.id)) {
+      playClickSound();
+      hit.object.userData.onClick();
+    }
+    return;
+  }
+
+  // En modo pintura: comprobar botón 3D Menú, espectro 3D o lienzo
+  if (raycaster.intersectObject(backToMenu3D)[0]) {
+    playClickSound();
+    enterMenu3D();
+    return;
+  }
+  const specHit = raycaster.intersectObject(spectrumMesh)[0];
+  if (specHit && specHit.uv) {
+    playClickSound();
+    pickSpectrumAtUV(specHit.uv);
+    return;
+  }
+  const hit = raycaster.intersectObject(canvasMesh)[0];
+  if (hit && hit.uv) {
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    drawing = true;
+    lastUV = null;
+    pushUndo();
+    paintAtUV(hit.uv);
+    setAsmr(true);
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  if (state.inMenu3D) {
+    const hit = raycaster.intersectObjects(menuButtons)[0];
+    menuButtons.forEach((b) => {
+      b.userData.hovered = hit && hit.object === b;
+    });
+    return;
+  }
+  if (!drawing) return;
+  const hit = raycaster.intersectObject(canvasMesh)[0];
+  if (hit && hit.uv) paintAtUV(hit.uv);
+});
+
+function stopDrawing() { drawing = false; lastUV = null; setAsmr(false); }
+canvas.addEventListener('pointerup', stopDrawing);
+canvas.addEventListener('pointercancel', stopDrawing);
+canvas.addEventListener('pointerleave', stopDrawing);
+window.addEventListener('blur', stopDrawing);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopDrawing(); });
+
+// Controladores WebXR
+const xrCtrls = [
+  { ctrl: renderer.xr.getController(0), active: false, lastUV: null },
+  { ctrl: renderer.xr.getController(1), active: false, lastUV: null },
+];
+xrCtrls.forEach((cs) => {
+  scene.add(cs.ctrl);
+  cs.ctrl.addEventListener('selectstart', () => {
+    ensureAudio();
+    tempMat.identity().extractRotation(cs.ctrl.matrixWorld);
+    raycaster.ray.origin.setFromMatrixPosition(cs.ctrl.matrixWorld);
+    raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMat).normalize();
+
+    if (state.inMenu3D) {
+      const hit = raycaster.intersectObjects(menuButtons)[0];
+      if (hit && hit.object.userData.onClick) {
+        playClickSound();
+        hit.object.userData.onClick();
+      }
+      return;
+    }
+    if (raycaster.intersectObject(backToMenu3D)[0]) {
+      playClickSound();
+      enterMenu3D();
+      return;
+    }
+    const specHit = raycaster.intersectObject(spectrumMesh)[0];
+    if (specHit && specHit.uv) {
+      playClickSound();
+      pickSpectrumAtUV(specHit.uv);
+      return;
+    }
+    cs.active = true;
+    cs.lastUV = null;
+    pushUndo();
+  });
+  cs.ctrl.addEventListener('selectend', () => {
+    cs.active = false;
+    cs.lastUV = null;
+    setAsmr(false);
+  });
+});
+
+// -------------------- ACCIONES DE MODO Y BOTONES --------------------
+function enterPaintMode() {
+  ensureAudio();
+  state.inMenu3D = false;
+  menu3DGroup.visible = false;
+  paintGroup.visible = true;
+  $('hud').classList.add('active');
+  $('statusBanner').textContent = state.xrSession ? 'En VR · Modo Pintura 360°' : 'Modo Pintura 360° · Estudio';
+  toast('¡Listo para pintar!');
+}
+
+function enterMenu3D() {
+  stopDrawing();
+  state.inMenu3D = true;
+  paintGroup.visible = false;
+  menu3DGroup.visible = true;
+  $('hud').classList.remove('active');
+  $('colorDrawer').classList.remove('open');
+  $('statusBanner').textContent = state.xrSession ? 'En VR · Menú 3D' : 'WebGL / WebXR · Menú 3D Estudio 360°';
+}
+
+function toggleMap() {
+  if (!canTrigger('map')) return;
+  buildMap(state.map === 'casa' ? 'parque' : 'casa');
+  toast(`Mapa: ${state.map === 'parque' ? 'Parque' : 'Casa'}`);
+}
+function toggleTurnMode() {
+  if (!canTrigger('turn')) return;
+  state.turnMode = state.turnMode === 'snap' ? 'smooth' : 'snap';
+  updateMenu3DButtons();
+  toast(`Giro VR: ${state.turnMode === 'snap' ? 'Snap 30°' : 'Suave'}`);
+}
+function toggleEraser() {
+  state.eraser = !state.eraser;
+  $('btnEraser').classList.toggle('active-tool', state.eraser);
+  updateMenu3DButtons();
+  toast(state.eraser ? 'Goma activada' : 'Pincel activado');
+}
+function undoStroke() {
+  if (!canTrigger('undo')) return;
+  if (undoStack.length > 1) {
+    undoStack.pop();
+    pCtx.putImageData(undoStack[undoStack.length - 1], 0, 0);
+    paintTex.needsUpdate = true;
+    toast('Trazo deshecho');
+  }
+}
+function clearCanvas() {
+  if (!canTrigger('clear')) return;
+  pushUndo();
+  pCtx.fillStyle = '#ffffff';
+  pCtx.fillRect(0, 0, paintCanvas.width, paintCanvas.height);
+  paintTex.needsUpdate = true;
+  toast('Lienzo limpio');
+}
+function goHome() {
+  playerRig.position.set(0, 0, 0);
+  playerRig.rotation.y = 0;
+  camera.position.set(0, 1.65, 3.6);
+  toast('Regresaste frente al lienzo');
+}
+function downloadPNG() {
+  try {
+    const a = document.createElement('a');
+    a.download = `pintura-vr-${Date.now()}.png`;
+    a.href = paintCanvas.toDataURL('image/png');
+    a.click();
+    toast('PNG descargado');
+  } catch (_) {
+    toast('Error al descargar PNG');
+  }
+}
+function toggleMusic() {
+  ensureAudio();
+  state.musicEnabled = !state.musicEnabled;
+  const txt = `🎵 Música: ${state.musicEnabled ? 'ON' : 'OFF'}`;
+  $('btnMusic').textContent = txt;
+  updateMenu3DButtons();
+  toast(txt);
+}
+function toggleBackup() {
+  state.backupEnabled = !state.backupEnabled;
+  const txt = `💾 Respaldo: ${state.backupEnabled ? 'ON' : 'OFF'}`;
+  $('btnBackup').textContent = txt;
+  updateMenu3DButtons();
+  if (state.backupEnabled) {
+    try {
+      localStorage.setItem('vr_paint_manual_v1', paintCanvas.toDataURL('image/png'));
+      toast('Respaldo manual guardado en localStorage');
+    } catch (_) {
+      toast('No se pudo guardar en localStorage');
+    }
+  } else {
+    toast('Respaldo manual desactivado');
+  }
+}
+
+$('btnMenu3D').onclick = enterMenu3D;
+$('btnMap').onclick = toggleMap;
+$('btnMusic').onclick = toggleMusic;
+$('btnBackup').onclick = toggleBackup;
+$('btnColor').onclick = () => $('colorDrawer').classList.toggle('open');
+$('closeColorBtn').onclick = () => $('colorDrawer').classList.remove('open');
+$('btnEraser').onclick = toggleEraser;
+$('btnUndo').onclick = undoStroke;
+$('btnClear').onclick = clearCanvas;
+$('btnHome').onclick = goHome;
+$('btnDownload').onclick = downloadPNG;
+
+async function enterVR() {
+  ensureAudio();
+  if (!navigator.xr || !navigator.xr.isSessionSupported) {
+    toast('WebXR no disponible en este navegador');
+    return;
+  }
+  try {
+    const ok = await navigator.xr.isSessionSupported('immersive-vr');
+    if (!ok) {
+      toast('VR no soportada en este dispositivo');
+      return;
+    }
+    const session = await navigator.xr.requestSession('immersive-vr', {
+      optionalFeatures: ['local-floor', 'bounded-floor'],
+    });
+    state.xrSession = session;
+    renderer.xr.setReferenceSpaceType('local-floor');
+    await renderer.xr.setSession(session);
+    try { if (renderer.xr.setFoveation) renderer.xr.setFoveation(1); } catch (_) {}
+    $('statusBanner').textContent = state.inMenu3D ? 'En VR · Menú 3D' : 'En VR · Modo Pintura 360°';
+    session.addEventListener('end', () => {
+      state.xrSession = null;
+      $('statusBanner').textContent = 'WebGL / WebXR · Estudio 360°';
+    });
+  } catch (_) {
+    toast('No se pudo iniciar la sesión VR');
+  }
+}
+$('btnVr').onclick = enterVR;
+
+if (navigator.xr && navigator.xr.isSessionSupported) {
+  navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
+    $('statusBanner').textContent = ok ? 'WebXR VR Listo · Menú 3D Estudio 360°' : 'Modo 360° / PC · Menú 3D';
+  }).catch(() => {});
+}
+
+// -------------------- MOVIMIENTO PC / VR --------------------
+const keys = new Set();
+window.addEventListener('keydown', (e) => keys.add(e.code));
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+// -------------------- LOOP PRINCIPAL --------------------
+const clock = new THREE.Clock();
+const moveForward = new THREE.Vector3();
+const moveRight = new THREE.Vector3();
+const worldUp = new THREE.Vector3(0, 1, 0);
+let snapCooldown = 0;
+
+function readStickAxes(gp) {
+  if (!gp || !gp.axes) return { x: 0, y: 0 };
+  if (gp.axes.length >= 4) {
+    const x2 = gp.axes[2] || 0;
+    const y3 = gp.axes[3] || 0;
+    if (Math.abs(x2) > 0.01 || Math.abs(y3) > 0.01) return { x: x2, y: y3 };
+  }
+  return { x: gp.axes[0] || 0, y: gp.axes[1] || 0 };
+}
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = performance.now() * 0.0018;
+  snapCooldown = Math.max(0, snapCooldown - dt);
+
+  // Animación de respiración del menú 3D y hover de botones
+  if (state.inMenu3D) {
+    menu3DGroup.position.y = 1.85 + Math.sin(t) * 0.06;
+    menuButtons.forEach((b) => {
+      const targetZ = b.userData.hovered ? 0.14 : 0.08;
+      b.position.z += (targetZ - b.position.z) * 0.18;
+    });
+  }
+
+  // Movimiento WASD / flechas / Q-E (PC) + Joysticks duales VR
+  let mx = 0, mz = 0, turnInput = 0;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
+  if (keys.has('KeyQ')) turnInput -= 1;
+  if (keys.has('KeyE')) turnInput += 1;
+
+  const xrSession = renderer.xr.getSession();
+  if (xrSession) {
+    for (const src of xrSession.inputSources) {
+      if (!src.gamepad) continue;
+      const stick = readStickAxes(src.gamepad);
+      if (src.handedness === 'left') {
+        if (Math.abs(stick.x) > 0.18) mx += stick.x;
+        if (Math.abs(stick.y) > 0.18) mz += stick.y;
+      } else if (src.handedness === 'right') {
+        if (Math.abs(stick.x) > 0.18) turnInput += stick.x;
+      } else {
+        if (Math.abs(stick.x) > 0.18) mx += stick.x;
+        if (Math.abs(stick.y) > 0.18) mz += stick.y;
+      }
+    }
+  }
+
+  // Giro VR (Snap 30° o Suave) y PC Q/E
+  if (Math.abs(turnInput) > 0.18) {
+    if (xrSession && state.turnMode === 'snap') {
+      if (snapCooldown <= 0 && Math.abs(turnInput) > 0.55) {
+        playerRig.rotation.y -= Math.sign(turnInput) * (Math.PI / 6);
+        snapCooldown = 0.28;
+        pulseHaptics();
+      }
+    } else {
+      playerRig.rotation.y -= turnInput * 2.1 * dt;
+    }
+  }
+
+  // Caminar en la dirección hacia la que mira el visor (plano XZ)
+  if (mx !== 0 || mz !== 0) {
+    camera.getWorldDirection(moveForward);
+    moveForward.y = 0;
+    if (moveForward.lengthSq() > 0.0001) moveForward.normalize();
+    else moveForward.set(0, 0, -1);
+    moveRight.crossVectors(moveForward, worldUp).normalize();
+
+    const len = Math.hypot(mx, mz) || 1;
+    const speed = 3.8 * dt;
+    playerRig.position.addScaledVector(moveForward, (-mz / len) * speed);
+    playerRig.position.addScaledVector(moveRight, (mx / len) * speed);
+  }
+  if (playerRig.position.length() > 15) {
+    playerRig.position.set(0, 0, 0);
+    toast('Regresaste al inicio cerca del estudio');
+  }
+
+  // Pintura continua con mandos VR
+  if (xrSession && !state.inMenu3D) {
+    let anyPainting = false;
+    xrCtrls.forEach((cs) => {
+      if (!cs.active) return;
+      tempMat.identity().extractRotation(cs.ctrl.matrixWorld);
+      raycaster.ray.origin.setFromMatrixPosition(cs.ctrl.matrixWorld);
+      raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMat).normalize();
+      const hit = raycaster.intersectObject(canvasMesh)[0];
+      if (hit && hit.uv) {
+        const prev = lastUV;
+        lastUV = cs.lastUV;
+        paintAtUV(hit.uv);
+        cs.lastUV = lastUV;
+        lastUV = prev;
+        anyPainting = true;
+      } else {
+        cs.lastUV = null;
+      }
+    });
+    setAsmr(anyPainting);
+  }
+
+  // Posición de las manos esféricas duales
+  if (xrSession) {
+    leftHand.position.copy(xrCtrls[0].ctrl.position);
+    leftHand.quaternion.copy(xrCtrls[0].ctrl.quaternion);
+    rightHand.position.copy(xrCtrls[1].ctrl.position);
+    rightHand.quaternion.copy(xrCtrls[1].ctrl.quaternion);
+  } else {
+    leftHand.position.set(playerRig.position.x - 0.44, 1.32 + Math.sin(t) * 0.03, playerRig.position.z + 1.9);
+    rightHand.position.set(playerRig.position.x + 0.44, 1.32 + Math.cos(t) * 0.03, playerRig.position.z + 1.9);
+    camera.lookAt(playerRig.position.x, 1.85, state.inMenu3D ? -1.6 : -2.5);
+  }
+
+  // Movimiento suave de partículas
+  particles.rotation.y += dt * 0.04;
+
+  renderer.render(scene, camera);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
